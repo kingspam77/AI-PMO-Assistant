@@ -1,0 +1,7 @@
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+.DS_Store
+database/pmo_pre_craaid_backup.db
+.streamlit/secrets.toml
