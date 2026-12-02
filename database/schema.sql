@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS projects (
         CHECK (health_status IN ('GREEN', 'AMBER', 'RED')),
     start_date TEXT,
     target_date TEXT,
+    forecast_finish TEXT,
     last_updated TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -27,6 +28,7 @@ CREATE TABLE IF NOT EXISTS milestones (
     milestone_name TEXT NOT NULL,
     baseline_date TEXT,
     forecast_date TEXT,
+    actual_date TEXT,
     completion REAL NOT NULL DEFAULT 0
         CHECK (completion BETWEEN 0 AND 100),
     status TEXT NOT NULL DEFAULT 'NOT_STARTED'
@@ -58,6 +60,14 @@ CREATE TABLE IF NOT EXISTS raid (
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     impact TEXT,
     approval_status TEXT CHECK (approval_status IN ('PENDING', 'APPROVED', 'REJECTED', 'DEFERRED')),
+    probability INTEGER CHECK (probability BETWEEN 1 AND 5),
+    impact_rating INTEGER CHECK (impact_rating BETWEEN 1 AND 5),
+    residual_probability INTEGER CHECK (residual_probability BETWEEN 1 AND 5),
+    residual_impact_rating INTEGER CHECK (residual_impact_rating BETWEEN 1 AND 5),
+    risk_trend TEXT CHECK (risk_trend IN ('INCREASING', 'STABLE', 'DECREASING', 'NEW')),
+    cost_impact REAL,
+    schedule_impact_days INTEGER,
+    next_review_date TEXT,
     FOREIGN KEY (project_id)
         REFERENCES projects(project_id)
         ON DELETE CASCADE
@@ -110,6 +120,39 @@ CREATE TABLE IF NOT EXISTS decisions (
         ON DELETE CASCADE
 );
 
+-- 7. BASELINE CHANGE HISTORY
+CREATE TABLE IF NOT EXISTS project_baseline_changes (
+    change_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    prior_baseline_finish TEXT,
+    new_baseline_finish TEXT NOT NULL,
+    prior_forecast_finish TEXT,
+    new_forecast_finish TEXT,
+    change_reason TEXT NOT NULL,
+    requested_by TEXT NOT NULL,
+    approved_by TEXT,
+    approval_status TEXT NOT NULL DEFAULT 'PROPOSED'
+        CHECK (approval_status IN ('PROPOSED', 'APPROVED', 'REJECTED')),
+    recorded_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
+);
+
+-- 8. BENEFITS REGISTER
+CREATE TABLE IF NOT EXISTS project_benefits (
+    benefit_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    benefit_name TEXT NOT NULL,
+    measure_unit TEXT NOT NULL,
+    baseline_value REAL NOT NULL,
+    target_value REAL NOT NULL,
+    actual_value REAL,
+    benefit_owner TEXT,
+    target_date TEXT,
+    direction TEXT NOT NULL DEFAULT 'HIGHER' CHECK (direction IN ('HIGHER', 'LOWER')),
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
+);
+
 -- INDEXES FOR COMMON PMO QUERIES
 CREATE INDEX IF NOT EXISTS idx_milestones_project
     ON milestones(project_id);
@@ -128,3 +171,9 @@ CREATE INDEX IF NOT EXISTS idx_dependencies_dependent
 
 CREATE INDEX IF NOT EXISTS idx_decisions_project_status
     ON decisions(project_id, status);
+
+CREATE INDEX IF NOT EXISTS idx_baseline_changes_project
+    ON project_baseline_changes(project_id, recorded_at);
+
+CREATE INDEX IF NOT EXISTS idx_project_benefits_project
+    ON project_benefits(project_id);

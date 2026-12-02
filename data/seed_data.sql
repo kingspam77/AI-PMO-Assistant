@@ -4,21 +4,29 @@ BEGIN TRANSACTION;
 INSERT INTO projects (
     project_id, project_name, business_unit, sponsor, project_manager,
     approved_budget, actual_spend, planned_progress, actual_progress,
-    health_status, start_date, target_date, last_updated
+    health_status, start_date, target_date, forecast_finish, last_updated
 ) VALUES
-('PRJ-001', 'Digital Onboarding Modernization', 'Retail Banking', 'Maya Patel', 'Alex Chen', 1800000, 620000, 55, 48, 'AMBER', '2026-01-15', '2026-10-30', '2026-12-01'),
-('PRJ-002', 'Enterprise Data Platform', 'Technology', 'Daniel Brooks', 'Priya Shah', 3200000, 1450000, 60, 62, 'GREEN', '2026-02-01', '2026-12-15', '2026-12-01'),
-('PRJ-003', 'Payments Resilience Upgrade', 'Payments', 'Olivia Grant', 'Jordan Lee', 2400000, 1300000, 58, 42, 'RED', '2026-01-20', '2026-09-30', '2026-12-01');
+('PRJ-001', 'Digital Onboarding Modernization', 'Retail Banking', 'Maya Patel', 'Alex Chen', 1800000, 620000, 55, 48, 'AMBER', '2026-01-15', '2027-09-30', '2027-10-31', '2026-12-02'),
+('PRJ-002', 'Enterprise Data Platform', 'Technology', 'Daniel Brooks', 'Priya Shah', 3200000, 1450000, 60, 62, 'GREEN', '2026-02-01', '2026-12-15', NULL, '2026-12-01'),
+('PRJ-003', 'Payments Resilience Upgrade', 'Payments', 'Olivia Grant', 'Jordan Lee', 2400000, 1300000, 58, 42, 'RED', '2026-01-20', '2027-11-30', '2027-12-15', '2026-12-02');
+
+INSERT INTO project_baseline_changes (
+    change_id, project_id, prior_baseline_finish, new_baseline_finish,
+    prior_forecast_finish, new_forecast_finish, change_reason,
+    requested_by, approved_by, approval_status, recorded_at
+) VALUES
+('BCH-REBASE-001', 'PRJ-001', '2026-10-30', '2027-09-30', NULL, '2027-10-31', 'Demo rebaseline requested to move the project finish into H2 2027; remaining milestone dates were aligned.', 'Saurabh Shahane', 'Saurabh Shahane', 'APPROVED', '2026-12-02 00:00:00'),
+('BCH-REBASE-003', 'PRJ-003', '2026-09-30', '2027-11-30', NULL, '2027-12-15', 'Demo rebaseline requested to move the project finish into H2 2027; remaining milestone dates were aligned.', 'Saurabh Shahane', 'Saurabh Shahane', 'APPROVED', '2026-12-02 00:00:00');
 
 INSERT INTO milestones (
     milestone_id, project_id, milestone_name, baseline_date, forecast_date, completion, status
 ) VALUES
 ('MS-001', 'PRJ-001', 'Customer journey design approved', '2026-05-15', '2026-05-15', 100, 'COMPLETED'),
-('MS-002', 'PRJ-001', 'Pilot launch', '2026-09-15', '2026-10-10', 65, 'DELAYED'),
+('MS-002', 'PRJ-001', 'Pilot launch', '2027-07-31', '2027-08-31', 65, 'IN_PROGRESS'),
 ('MS-003', 'PRJ-002', 'Data foundation available', '2026-06-30', '2026-06-28', 100, 'COMPLETED'),
 ('MS-004', 'PRJ-002', 'First business domain migration', '2026-10-15', '2026-10-15', 80, 'IN_PROGRESS'),
-('MS-005', 'PRJ-003', 'Resilience testing complete', '2026-07-31', '2026-09-15', 45, 'DELAYED'),
-('MS-006', 'PRJ-003', 'Production cutover', '2026-09-15', '2026-11-15', 0, 'NOT_STARTED');
+('MS-005', 'PRJ-003', 'Resilience testing complete', '2027-08-31', '2027-09-30', 45, 'IN_PROGRESS'),
+('MS-006', 'PRJ-003', 'Production cutover', '2027-11-15', '2027-12-15', 0, 'NOT_STARTED');
 
 INSERT INTO raid (
     raid_id, project_id, raid_type, description, severity, owner, due_date, status, mitigation

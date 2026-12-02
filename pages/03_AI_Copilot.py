@@ -19,7 +19,7 @@ st.markdown("""
 div[data-testid="stChatMessage"] { border:1px solid #E2E8F0; border-radius:14px; }
 </style>
 <div class="copilot-hero"><h1>✨ AI PMO Copilot</h1>
-<p>Ask portfolio questions and get answers grounded in the current project, milestone and CRAAID records.</p></div>
+<p>Ask portfolio questions and get answers grounded in project, schedule, risk, baseline-change and benefits records.</p></div>
 """, unsafe_allow_html=True)
 
 
@@ -41,6 +41,28 @@ def load_projects():
 def load_evidence(project_id=None):
     with sqlite3.connect(DATABASE_FILE) as connection:
         connection.row_factory = sqlite3.Row
+        connection.executescript("""
+            CREATE TABLE IF NOT EXISTS project_baseline_changes (
+                change_id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
+                prior_baseline_finish TEXT, new_baseline_finish TEXT NOT NULL,
+                prior_forecast_finish TEXT, new_forecast_finish TEXT,
+                change_reason TEXT NOT NULL, requested_by TEXT NOT NULL,
+                approved_by TEXT,
+                approval_status TEXT NOT NULL DEFAULT 'PROPOSED'
+                    CHECK (approval_status IN ('PROPOSED','APPROVED','REJECTED')),
+                recorded_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS project_benefits (
+                benefit_id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
+                benefit_name TEXT NOT NULL, measure_unit TEXT NOT NULL,
+                baseline_value REAL NOT NULL, target_value REAL NOT NULL,
+                actual_value REAL, benefit_owner TEXT, target_date TEXT,
+                direction TEXT NOT NULL DEFAULT 'HIGHER' CHECK (direction IN ('HIGHER','LOWER')),
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
+            );
+        """)
         if project_id:
             projects = connection.execute(
                 "SELECT * FROM projects WHERE project_id=?", (project_id,)
@@ -65,6 +87,14 @@ def load_evidence(project_id=None):
                 "SELECT d.*,s.project_name AS source_name,t.project_name AS dependent_name FROM dependencies d JOIN projects s ON s.project_id=d.source_project_id JOIN projects t ON t.project_id=d.dependent_project_id WHERE d.source_project_id=? OR d.dependent_project_id=?",
                 (project_id, project_id),
             ).fetchall()
+            benefits = connection.execute(
+                "SELECT b.*,p.project_name FROM project_benefits b JOIN projects p USING(project_id) WHERE b.project_id=? ORDER BY b.benefit_name",
+                (project_id,),
+            ).fetchall()
+            baseline_changes = connection.execute(
+                "SELECT h.*,p.project_name FROM project_baseline_changes h JOIN projects p USING(project_id) WHERE h.project_id=? ORDER BY h.recorded_at DESC",
+                (project_id,),
+            ).fetchall()
         else:
             projects = connection.execute("SELECT * FROM projects ORDER BY project_name").fetchall()
             milestones = connection.execute(
@@ -82,6 +112,12 @@ def load_evidence(project_id=None):
             dependencies = connection.execute(
                 "SELECT d.*,s.project_name AS source_name,t.project_name AS dependent_name FROM dependencies d JOIN projects s ON s.project_id=d.source_project_id JOIN projects t ON t.project_id=d.dependent_project_id"
             ).fetchall()
+            benefits = connection.execute(
+                "SELECT b.*,p.project_name FROM project_benefits b JOIN projects p USING(project_id) ORDER BY p.project_name,b.benefit_name"
+            ).fetchall()
+            baseline_changes = connection.execute(
+                "SELECT h.*,p.project_name FROM project_baseline_changes h JOIN projects p USING(project_id) ORDER BY h.recorded_at DESC"
+            ).fetchall()
 
     evidence = []
     for rows, id_key, kind in (
@@ -91,6 +127,8 @@ def load_evidence(project_id=None):
         (updates, "update_id", "Status update"),
         (decisions, "decision_id", "Decision"),
         (dependencies, "dependency_id", "Cross-project dependency"),
+        (benefits, "benefit_id", "Benefit measure"),
+        (baseline_changes, "change_id", "Baseline change"),
     ):
         for result in rows:
             row = dict(result)
@@ -138,7 +176,7 @@ st.caption("AI answers use Groq’s hosted free tier. The selected PMO records a
 suggestions = [
     "Which projects need management attention, and why?",
     "What are the most urgent open risks, issues and decisions?",
-    "Which milestones are delayed and what is their forecast?",
+    "Which outcomes are we tracking, and what approved baseline changes were made?",
 ]
 columns = st.columns(3)
 for index, prompt in enumerate(suggestions):
