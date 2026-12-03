@@ -13,6 +13,9 @@ from groq import Groq
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATABASE_FILE = BASE_DIR / "database" / "pmo.db"
 MODEL_ID = "openai/gpt-oss-20b"
+# The Groq key is on an 8,000 TPM on-demand tier. Keep prompts compact and
+# do not send raw evidence directly; build_model_context enforces headroom.
+GROQ_CONTEXT_CHAR_BUDGET = 9000
 
 OUTPUT_SCHEMA = {
     "type": "object",
@@ -96,6 +99,8 @@ div[data-testid="stChatMessage"] { border:1px solid #E2E8F0; border-radius:14px;
 .stTabs [data-baseweb="tab-list"] { gap:8px; }
 .stTabs [data-baseweb="tab"] { background:#EAF0F7; border-radius:10px 10px 0 0; padding:9px 15px; }
 .stTabs [aria-selected="true"] { background:#fff!important; }
+div[data-testid="stButton"] button { height:auto!important; min-height:76px; padding:11px 14px; white-space:normal!important; text-align:left; line-height:1.35; }
+div[data-testid="stButton"] button * { white-space:normal!important; overflow-wrap:anywhere; }
 </style>
 <div class="ai-hero">
   <div class="ai-eyebrow">Apex Financial Group · Delivery intelligence</div>
@@ -502,9 +507,11 @@ def build_model_context(evidence, deterministic_summary, findings):
         item["source"],
     ))
     context = {"summary":summary,"rule_findings":compact_findings,"records":[]}
-    # 9,000 characters leaves headroom for system/question/output tokens on the
-    # public on-demand tier; lower-priority evidence is omitted if necessary.
-    budget = 9000
+    # This ceiling preserves headroom under the Groq 8,000 TPM on-demand tier
+    # for system instructions, question, conversation, and completion tokens.
+    # If adding evidence fields, keep this budget or reduce it; never send the
+    # raw evidence list to Groq. Lower-priority records are omitted if needed.
+    budget = GROQ_CONTEXT_CHAR_BUDGET
     used = len(json.dumps(context,separators=(",",":"),ensure_ascii=False))
     omitted = 0
     for item in ordered:
