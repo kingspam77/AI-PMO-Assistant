@@ -21,57 +21,6 @@ MODEL_ID = "openai/gpt-oss-20b"
 # do not send raw evidence directly; build_model_context enforces headroom.
 GROQ_CONTEXT_CHAR_BUDGET = 9000
 
-OUTPUT_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "headline": {"type": "string"},
-        "executive_summary": {"type": "string"},
-        "summary_source_ids": {"type": "array", "items": {"type": "string"}},
-        "priority_actions": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "priority": {"type": "string", "enum": ["P1", "P2", "P3"]},
-                    "title": {"type": "string"},
-                    "why_it_matters": {"type": "string"},
-                    "next_step": {"type": "string"},
-                    "owner": {"type": "string"},
-                    "source_ids": {"type": "array", "items": {"type": "string"}},
-                },
-                "required": ["priority", "title", "why_it_matters", "next_step", "owner", "source_ids"],
-                "additionalProperties": False,
-            },
-        },
-        "positive_signals": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "signal": {"type": "string"},
-                    "source_ids": {"type": "array", "items": {"type": "string"}},
-                },
-                "required": ["signal", "source_ids"],
-                "additionalProperties": False,
-            },
-        },
-        "data_gaps": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "gap": {"type": "string"},
-                    "source_ids": {"type": "array", "items": {"type": "string"}},
-                },
-                "required": ["gap", "source_ids"],
-                "additionalProperties": False,
-            },
-        },
-    },
-    "required": ["headline", "executive_summary", "summary_source_ids", "priority_actions", "positive_signals", "data_gaps"],
-    "additionalProperties": False,
-}
-
 st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
@@ -548,45 +497,40 @@ def ask_model(prompt, evidence, deterministic_summary, findings, conversation=No
         "Do not invent facts, ratings, dates, owners, causes, budgets, progress curves, or benefits. Distinguish recorded fact from inference. "
         "Prioritize decisions and actions by urgency and materiality. If evidence is missing or contradictory, say so. "
         "For resource questions, distinguish role demand, named assignments, available capacity, and individual cross-project load. Do not call role capacity unallocated when person-level assignments already consume it. Treat hours as planning estimates, not actual time worked. For RACI, identify the recorded accountable and responsible people, and flag missing milestone-to-work-package links instead of assuming them. For scenario questions, label calculations as hypothetical and do not claim a schedule recovery unless dates support it. "
-        "Every recommendation and positive signal must cite only exact source IDs present in the supplied records. If no record supports a claim, return an empty source_ids list and put the limitation in data_gaps. "
-        "The fields in the response are mandatory; keep the response concise and written for a steering committee."
+        "Answer in concise Markdown, never JSON. Use short headings: Executive view, Recommended actions, Positive signals, Evidence gaps. "
+        "Cite claims inline with exact source IDs in square brackets, and use only IDs present in the supplied records. Never invent an ID. "
+        "If evidence is missing, say what is missing under Evidence gaps. Keep the response under 700 words and suitable for a steering committee."
     )
     messages = [{"role": "system", "content": system}]
     if conversation:
         for previous in conversation[-2:]:
             content = previous.get("content", "")
             if isinstance(content, dict):
-                content = f"{content.get('headline','')}: {content.get('executive_summary','')}"
+                content = content.get("answer_markdown") or f"{content.get('headline','')}: {content.get('executive_summary','')}"
             messages.append({"role":previous.get("role","user"),"content":str(content)[:500]})
     messages.append({"role": "user", "content": f"PMO context (JSON):\n{json.dumps(context,ensure_ascii=False,default=str)}\n\nRequest: {prompt}"})
     completion = Groq(api_key=get_api_key()).chat.completions.create(
         model=MODEL_ID,
         messages=messages,
-        max_completion_tokens=900,
+        max_completion_tokens=1000,
         temperature=0.2,
-        response_format={
-            "type": "json_schema",
-            # GPT-OSS 20B supports strict constrained decoding. Best-effort
-            # mode (strict=False) can return Groq's 400 "Failed to generate JSON".
-            "json_schema": {"name": "pmo_executive_analysis", "strict": True, "schema": OUTPUT_SCHEMA},
-        },
     )
-    result = json.loads(completion.choices[0].message.content or "{}")
-    return validate_sources(result, set(source_ids))
+    answer = completion.choices[0].message.content or "The Copilot returned an empty answer. Please retry."
+    answer, cited_ids = validate_markdown_citations(answer, source_ids)
+    return {"headline":"Evidence-linked Copilot answer","answer_markdown":answer,"summary_source_ids":cited_ids}
 
 
-def validate_sources(result, allowed_ids):
-    """Drop any model-supplied source IDs that are not in this evidence pack."""
-    result["summary_source_ids"] = [source for source in result.get("summary_source_ids", []) if source in allowed_ids]
-    for collection, field in (("priority_actions", "source_ids"), ("positive_signals", "source_ids"), ("data_gaps", "source_ids")):
-        items = result.get(collection, [])
-        if not isinstance(items, list):
-            result[collection] = []
-            continue
-        for item in items:
-            if isinstance(item, dict):
-                item[field] = [source for source in item.get(field, []) if source in allowed_ids]
-    return result
+def validate_markdown_citations(answer, allowed_ids):
+    """Retain citations only when their exact IDs were supplied to the model."""
+    cited = []
+    def replace(match):
+        source_id = match.group(1)
+        if source_id in allowed_ids:
+            cited.append(source_id)
+            return f"[{source_id}]"
+        return "[unverified source]"
+    answer = re.sub(r"\[([A-Za-z0-9_-]+)\]", replace, answer)
+    return answer, list(dict.fromkeys(cited))
 
 
 def render_sources(source_ids, label="Evidence"):
@@ -597,6 +541,11 @@ def render_sources(source_ids, label="Evidence"):
 
 
 def render_analysis(result):
+    if result.get("answer_markdown"):
+        with st.container(border=True):
+            st.markdown(result["answer_markdown"])
+        render_sources(result.get("summary_source_ids", []))
+        return
     st.markdown(f"### {result.get('headline') or 'PMO intelligence brief'}")
     st.write(result.get("executive_summary") or "No summary was returned.")
     render_sources(result.get("summary_source_ids", []))
