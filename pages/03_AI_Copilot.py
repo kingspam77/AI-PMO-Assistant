@@ -566,7 +566,9 @@ def ask_model(prompt, evidence, deterministic_summary, findings, conversation=No
         temperature=0.2,
         response_format={
             "type": "json_schema",
-            "json_schema": {"name": "pmo_executive_analysis", "strict": False, "schema": OUTPUT_SCHEMA},
+            # GPT-OSS 20B supports strict constrained decoding. Best-effort
+            # mode (strict=False) can return Groq's 400 "Failed to generate JSON".
+            "json_schema": {"name": "pmo_executive_analysis", "strict": True, "schema": OUTPUT_SCHEMA},
         },
     )
     result = json.loads(completion.choices[0].message.content or "{}")
