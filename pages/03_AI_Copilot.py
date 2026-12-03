@@ -3,6 +3,7 @@ import html
 import os
 import re
 import sqlite3
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -12,6 +13,9 @@ from groq import Groq
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATABASE_FILE = BASE_DIR / "database" / "pmo.db"
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+from database.resource_bootstrap import ensure_resource_model
 MODEL_ID = "openai/gpt-oss-20b"
 # The Groq key is on an 8,000 TPM on-demand tier. Keep prompts compact and
 # do not send raw evidence directly; build_model_context enforces headroom.
@@ -186,6 +190,9 @@ def load_projects():
 
 
 def load_evidence(project_id=None):
+    # Resource reporting should work on first visit to the Copilot, including
+    # fresh Streamlit Cloud instances that have not opened the RACI page yet.
+    ensure_resource_model(DATABASE_FILE)
     with sqlite3.connect(DATABASE_FILE) as connection:
         connection.row_factory = sqlite3.Row
         ensure_ai_tables(connection)
