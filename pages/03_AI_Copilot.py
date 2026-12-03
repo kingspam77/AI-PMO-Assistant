@@ -512,10 +512,15 @@ def ask_model(prompt, evidence, deterministic_summary, findings, conversation=No
     completion = Groq(api_key=get_api_key()).chat.completions.create(
         model=MODEL_ID,
         messages=messages,
-        max_completion_tokens=1000,
+        max_completion_tokens=1400,
         temperature=0.2,
+        reasoning_effort="low",
     )
-    answer = completion.choices[0].message.content or "The Copilot returned an empty answer. Please retry."
+    choice = completion.choices[0] if completion.choices else None
+    message = getattr(choice, "message", None)
+    answer = getattr(message, "content", None) if message else None
+    if not isinstance(answer, str) or not answer.strip():
+        answer = deterministic_fallback(prompt, findings, evidence, getattr(choice, "finish_reason", None))
     answer, cited_ids = validate_markdown_citations(answer, source_ids)
     return {"headline":"Evidence-linked Copilot answer","answer_markdown":answer,"summary_source_ids":cited_ids}
 
@@ -531,6 +536,32 @@ def validate_markdown_citations(answer, allowed_ids):
         return "[unverified source]"
     answer = re.sub(r"\[([A-Za-z0-9_-]+)\]", replace, answer)
     return answer, list(dict.fromkeys(cited))
+
+
+def deterministic_fallback(prompt, findings, evidence, finish_reason=None):
+    """Return cited rule-based PMO actions if the model omits final text."""
+    rank = {"P1":0,"P2":1,"P3":2}
+    ordered = sorted(findings, key=lambda item:(rank.get(item.get("priority"),3),item.get("title","")))
+    allowed_ids = {item["source"] for item in evidence}
+    lines = [
+        "## Executive view",
+        "The model returned no final text, so these actions are based on deterministic checks of the PMO records.",
+        "",
+        "## Recommended actions",
+    ]
+    for index, finding in enumerate(ordered[:3], 1):
+        refs = [source for source in finding.get("source_ids",[]) if source in allowed_ids]
+        citations = " ".join(f"[{source}]" for source in refs)
+        lines.append(f"{index}. **{finding.get('priority','P2')} · {finding.get('title','Review the flagged PMO record')}** Review the cited record with its named owner and agree the next action.{(' ' + citations) if citations else ''}")
+    if not ordered:
+        project_ids = [item["source"] for item in evidence if item["type"] == "Project"][:3]
+        lines.extend([
+            "No rule-based escalation was identified in the current scope. Review the latest project updates and outstanding decisions before the next steering meeting.",
+            " ".join(f"[{source}]" for source in project_ids),
+        ])
+    if finish_reason:
+        lines.extend(["", f"*Rule-based fallback used (model finish status: {finish_reason}).*"])
+    return "\n".join(lines)
 
 
 def render_sources(source_ids, label="Evidence"):
