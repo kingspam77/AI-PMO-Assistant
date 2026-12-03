@@ -153,6 +153,59 @@ CREATE TABLE IF NOT EXISTS project_benefits (
     FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
 );
 
+-- 9. RESOURCE CAPACITY, PROJECT ALLOCATIONS, ROLE DEMAND AND RACI
+CREATE TABLE IF NOT EXISTS resources (
+    resource_id TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    role_title TEXT NOT NULL,
+    team TEXT,
+    location TEXT,
+    skills TEXT,
+    weekly_capacity_hours REAL NOT NULL DEFAULT 40,
+    is_demo INTEGER NOT NULL DEFAULT 1 CHECK (is_demo IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS resource_capacity (
+    resource_id TEXT NOT NULL,
+    period_start TEXT NOT NULL,
+    available_hours REAL NOT NULL CHECK (available_hours >= 0),
+    leave_hours REAL NOT NULL DEFAULT 0 CHECK (leave_hours >= 0),
+    PRIMARY KEY (resource_id, period_start),
+    FOREIGN KEY (resource_id) REFERENCES resources(resource_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS resource_allocations (
+    allocation_id TEXT PRIMARY KEY,
+    resource_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    period_start TEXT NOT NULL,
+    allocated_hours REAL NOT NULL CHECK (allocated_hours >= 0),
+    FOREIGN KEY (resource_id) REFERENCES resources(resource_id) ON DELETE CASCADE,
+    FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE,
+    UNIQUE (resource_id, project_id, period_start)
+);
+
+CREATE TABLE IF NOT EXISTS role_demand (
+    demand_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    period_start TEXT NOT NULL,
+    role_title TEXT NOT NULL,
+    demand_hours REAL NOT NULL CHECK (demand_hours >= 0),
+    FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE,
+    UNIQUE (project_id, period_start, role_title)
+);
+
+CREATE TABLE IF NOT EXISTS raci_entries (
+    raci_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    work_package TEXT NOT NULL,
+    resource_id TEXT NOT NULL,
+    responsibility TEXT NOT NULL CHECK (responsibility IN ('R', 'A', 'C', 'I')),
+    UNIQUE (project_id, work_package, resource_id),
+    FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE,
+    FOREIGN KEY (resource_id) REFERENCES resources(resource_id) ON DELETE CASCADE
+);
+
 -- INDEXES FOR COMMON PMO QUERIES
 CREATE INDEX IF NOT EXISTS idx_milestones_project
     ON milestones(project_id);
@@ -177,3 +230,10 @@ CREATE INDEX IF NOT EXISTS idx_baseline_changes_project
 
 CREATE INDEX IF NOT EXISTS idx_project_benefits_project
     ON project_benefits(project_id);
+
+CREATE INDEX IF NOT EXISTS idx_resource_allocations_period
+    ON resource_allocations(period_start, project_id);
+CREATE INDEX IF NOT EXISTS idx_role_demand_period
+    ON role_demand(period_start, project_id);
+CREATE INDEX IF NOT EXISTS idx_raci_project
+    ON raci_entries(project_id, work_package);
