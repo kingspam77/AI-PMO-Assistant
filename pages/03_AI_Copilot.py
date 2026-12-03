@@ -1,6 +1,7 @@
 import json
 import html
 import os
+import re
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -111,6 +112,41 @@ def get_api_key():
         return st.secrets.get("GROQ_API_KEY") or os.getenv("GROQ_API_KEY")
     except Exception:
         return os.getenv("GROQ_API_KEY")
+
+
+def explain_groq_error(error):
+    """Show useful provider diagnostics without exposing a credential."""
+    status = getattr(error, "status_code", None)
+    body = getattr(error, "body", None)
+    provider_message = ""
+    if isinstance(body, dict):
+        details = body.get("error", body)
+        if isinstance(details, dict):
+            provider_message = str(details.get("message") or details.get("detail") or "")
+        else:
+            provider_message = str(details)
+    if not provider_message:
+        provider_message = str(error)
+    provider_message = re.sub(r"gsk_[A-Za-z0-9_-]+", "[redacted API key]", provider_message)[:600]
+
+    guidance = {
+        400: "Check the request details below; Groq rejected a request parameter or payload.",
+        401: "Check that GROQ_API_KEY in Streamlit Community Cloud → App settings → Secrets is current and has no extra quotes or spaces.",
+        403: "Check that the Groq account or key is allowed to use this API/model.",
+        404: "Check model availability and the endpoint in the Groq account.",
+        413: "The evidence sent to Groq is too large. Narrow the analysis scope or reduce the evidence window.",
+        422: "Groq could not process this request format. The provider detail below identifies the rejected field.",
+        429: "Check Groq Console → Usage and limits for a rate limit, exhausted allowance, or billing restriction.",
+        498: "Groq flex capacity is full. Retry later or change the account's service tier.",
+    }
+    if isinstance(status, int) and status >= 500:
+        suggestion = "Groq is reporting a temporary server issue. Retry shortly."
+    else:
+        suggestion = guidance.get(status, "Check the provider detail below, then verify the Groq key and account status.")
+    request_id = getattr(error, "request_id", None)
+    request_note = f" Request ID: {request_id}." if request_id else ""
+    status_label = f"HTTP {status}" if status else type(error).__name__
+    return f"Groq request failed ({status_label}). {suggestion} Provider detail: {provider_message}{request_note}"
 
 
 def ensure_ai_tables(connection):
@@ -576,7 +612,7 @@ with brief_tab:
                 result = ask_model("Create the executive delivery brief for the selected scope. Rank no more than five actions. Connect schedule and risk exposure with resource demand, named availability, cross-project allocation pressure, and RACI ownership where the evidence supports a link. Highlight immediate decisions, positive evidence, and missing information. Do not report progress-point gaps as days or call spend under budget without a cost forecast.", evidence, summary, findings)
                 st.session_state[brief_state_key] = result
             except Exception as error:
-                st.error(f"Could not generate the brief ({type(error).__name__}). Check the Groq key and retry after any rate limit clears.")
+                st.error(explain_groq_error(error))
     if st.session_state.get(brief_state_key):
         render_analysis(st.session_state[brief_state_key])
     else:
@@ -640,7 +676,7 @@ with ask_tab:
                         render_analysis(result)
                         st.session_state[history_state_key].append({"role": "assistant", "content": result})
                     except Exception as error:
-                        st.error(f"The Copilot could not answer ({type(error).__name__}). Try again or narrow the question.")
+                        st.error(explain_groq_error(error))
 
 with quality_tab:
     st.markdown("### Data quality and watchlist")
